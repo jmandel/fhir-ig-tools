@@ -28,6 +28,31 @@ limactl delete igbuild        # remove it entirely (then re-create with the firs
 docker --context igbuild info   # expect CPUs: 16, Total Memory: ~94 GiB
 ```
 
+## Parking the VM and bringing it back
+
+`limactl stop igbuild` parks the VM with everything on it; nothing is lost and `limactl start igbuild` resumes it.
+Stopped, it uses no CPU or RAM; its disk file (`~/.lima/igbuild/disk`, sparse, ~246 GB used when parked on
+2026-12-02) stays on the host. Space freed inside the VM only shrinks that file after `sudo fstrim -av` in the VM.
+
+What lives only on the VM disk (`/srv/ig`, see `scripts/lib/vmdata.sh`), as of parking:
+
+| Path | Size | What | Regenerable? |
+|---|---|---|---|
+| `golden/` | 145 GB | recorded Ruby-Jekyll and publisher output for the shim's golden corpus | yes, but many hours of builds (`scripts/golden-batch.sh`) |
+| `toolchain/core`, `toolchain/publisher` | (part of 56 GB) | **git repos with every core/publisher branch behind the proposals** (`determinism/*`, `fix/*`, `s6/*`, `ia/*`, `tierb/*`) — not pushed anywhere | **no**: back them up first (`git bundle create <file> --all` in each) before deleting the VM or its disk |
+| `toolchain/wt/*`, `toolchain/m2`, `toolchain/jars*` | rest of 56 GB | worktree sets (own Maven repos, targets), built jars | yes (`scripts/toolchain.sh worktree`, then build; `SEED` files say how) |
+| `determinism/` | 20 GB | package snapshots, frozen terminology snapshots and ledgers, run folders | mostly (snapshots: rerun the harness with `-T live` once) |
+| Docker images | | `ig-publisher-localdev-ca` (current reference), `-ca-next`, `eclipse-temurin:17-jdk`, actionlint, pandoc | yes (see Image below) |
+
+After `limactl start igbuild`, check before running anything:
+
+```bash
+docker --context igbuild info | grep -E 'CPUs|Total Memory'
+docker --context igbuild images | grep ig-publisher-localdev-ca
+limactl shell igbuild -- df -h /srv/ig                      # keep >= 25 GB free for builds
+limactl shell igbuild -- git -C /srv/ig/toolchain/core branch --list 'determinism/*' | head
+```
+
 Changing CPU/memory/disk later: `limactl edit igbuild --cpus N --memory M` (VM must be stopped), or
 edit `igbuild.yaml`, `limactl delete igbuild` and re-create.
 
