@@ -58,6 +58,7 @@ public final class Site {
     public final String outputExt;
     public String output; // filled by the renderer
     public java.util.List<String> warnings = java.util.List.of(); // Liquid warnings while rendering
+    public java.util.List<String> securityWarnings = java.util.List.of(); // Kramdown security warnings while rendering
 
     Page(String relativePath, Path path, Map<String, Object> fm, String content, String url, String outputExt) {
       this.relativePath = relativePath;

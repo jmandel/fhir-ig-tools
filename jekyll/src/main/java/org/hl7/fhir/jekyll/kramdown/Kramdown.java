@@ -38,18 +38,34 @@ public final class Kramdown {
   /**
    * Converts {@code markdownText} with the site's {@code kramdown:} config block (string keys, values
    * as produced by YAML/JSON; may be null or empty). Equivalent to Jekyll's markdownify/converter for
-   * a String input.
+   * a String input with {@link MarkdownSafety#OFF} (exact Ruby kramdown parity).
    */
   public static String toHtml(String markdownText, Map<String, Object> siteKramdownConfig) {
-    return convert(markdownText, siteKramdownConfig, null);
+    return convert(markdownText, siteKramdownConfig, MarkdownSafety.OFF, null, null);
+  }
+
+  /** As {@link #toHtml(String, Map)}, applying the given {@link MarkdownSafety} policy. */
+  public static String toHtml(String markdownText, Map<String, Object> siteKramdownConfig, MarkdownSafety safety) {
+    return convert(markdownText, siteKramdownConfig, safety, null, null);
   }
 
   /** As {@link #toHtml}, additionally collecting kramdown's parser/converter warnings. */
-  @SuppressWarnings("unchecked")
   public static String convert(String markdownText, Map<String, Object> siteKramdownConfig, List<String> warningsOut) {
+    return convert(markdownText, siteKramdownConfig, MarkdownSafety.OFF, warningsOut, null);
+  }
+
+  /**
+   * Converts {@code markdownText} under {@code safety}, collecting kramdown parser/converter warnings
+   * into {@code warningsOut} (optional) and active-content safety findings into
+   * {@code safetyFindingsOut} (optional).
+   */
+  @SuppressWarnings("unchecked")
+  public static String convert(String markdownText, Map<String, Object> siteKramdownConfig, MarkdownSafety safety,
+      List<String> warningsOut, List<String> safetyFindingsOut) {
     if (markdownText == null) {
       markdownText = ""; // markdownify does input.to_s; nil.to_s == ""
     }
+    MarkdownSafety effSafety = safety == null ? MarkdownSafety.OFF : safety;
     Map<String, Object> config = setup(siteKramdownConfig);
     // Kramdown::JekyllDocument.setup: Options.merge(options)
     Map<String, Object> options = Options.merge(config);
@@ -60,16 +76,24 @@ public final class Kramdown {
     Object[] parsed;
     switch (parserName) {
       case "GFM":
-        parsed = GfmParser.parse(markdownText, options);
+        parsed = GfmParser.parse(markdownText, options, effSafety, safetyFindingsOut);
         break;
       case "Kramdown":
-        parsed = KramdownParser.parse(markdownText, options);
+        parsed = KramdownParser.parse(markdownText, options, effSafety, safetyFindingsOut);
         break;
       default:
         throw new KramdownError("kramdown has no parser to handle the specified input format: " + input);
     }
     Element root = (Element) parsed[0];
-    Object[] out = HtmlConverter.convert(root, options);
+    if (effSafety.isEnabled()) {
+      Map<String, Object> mergedOpts = new LinkedHashMap<>(options);
+      Object treeOpts = root.opt("options");
+      if (treeOpts instanceof Map) {
+        mergedOpts.putAll((Map<String, Object>) treeOpts);
+      }
+      KramdownSanitizer.apply(root, Options.merge(mergedOpts), effSafety, safetyFindingsOut);
+    }
+    Object[] out = HtmlConverter.convert(root, options, effSafety);
     if (warningsOut != null) {
       warningsOut.addAll((List<String>) parsed[1]);
       warningsOut.addAll((List<String>) out[1]);

@@ -1001,6 +1001,11 @@ public final class Entities {
     return byCp(cp);
   }
 
+  /** Non-throwing named-entity lookup (returns null if unknown). */
+  static Entity lookup(String name) {
+    return BY_NAME.get(name);
+  }
+
   /** entity(point_or_name) for a String name; throws KramdownError for unknown names. */
   public static Entity entity(String name) {
     Entity e = BY_NAME.get(name);

@@ -34,6 +34,8 @@ public class KramdownParser {
   protected final Map<String, Object> options;
   protected final Element root;
   protected final List<String> warnings = new ArrayList<>();
+  MarkdownSafety safety = MarkdownSafety.OFF;
+  List<String> safetyFindings;
 
   protected KramdownParser(String source, Map<String, Object> opts) {
     this.source = source;
@@ -60,7 +62,13 @@ public class KramdownParser {
 
   /** Parser.parse(source, options) -> [root, warnings] */
   public static Object[] parse(String source, Map<String, Object> options) {
+    return parse(source, options, MarkdownSafety.OFF, null);
+  }
+
+  static Object[] parse(String source, Map<String, Object> options, MarkdownSafety safety, List<String> safetyFindings) {
     KramdownParser p = new KramdownParser(source, options);
+    p.safety = safety == null ? MarkdownSafety.OFF : safety;
+    p.safetyFindings = safetyFindings;
     p.parse();
     return new Object[] {p.root, p.warnings};
   }
@@ -726,6 +734,21 @@ public class KramdownParser {
         }
         return true;
       case "options":
+        if (safety.isEnabled() && !safety.allowInlineOptions()) {
+          String finding = "disallowed {::options} inline extension (line " + lineNo + ")";
+          if (safety.mode().isError()) {
+            throw new KramdownError("Unsafe markdown content: " + finding);
+          }
+          if (safety.mode().warns() && safetyFindings != null) {
+            safetyFindings.add(finding);
+          }
+          if (safety.mode().strips()) {
+            if (type.equals("block")) {
+              tree.children.add(newBlockEl("eob", "extension", null, null));
+            }
+            return true;
+          }
+        }
         for (Map.Entry<String, Object> e : opts.entrySet()) {
           String k = e.getKey();
           if (Options.isDefined(k)) {

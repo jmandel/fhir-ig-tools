@@ -23,16 +23,21 @@ public final class HtmlConverter {
   final Map<String, Object> options;
   final Element root;
   final List<String> warnings = new ArrayList<>();
+  final MarkdownSafety safety;
 
   /** Base.convert(tree, options) -> [result, warnings] */
-  @SuppressWarnings("unchecked")
   public static Object[] convert(Element tree, Map<String, Object> options) {
+    return convert(tree, options, MarkdownSafety.OFF);
+  }
+
+  @SuppressWarnings("unchecked")
+  static Object[] convert(Element tree, Map<String, Object> options, MarkdownSafety safety) {
     Map<String, Object> o = new LinkedHashMap<>(options);
     Object treeOpts = tree.opt("options");
     if (treeOpts != null) {
       o.putAll((Map<String, Object>) treeOpts);
     }
-    HtmlConverter converter = new HtmlConverter(tree, Options.merge(o));
+    HtmlConverter converter = new HtmlConverter(tree, Options.merge(o), safety == null ? MarkdownSafety.OFF : safety);
     if (!((String) converter.options.get("template")).isEmpty()) {
       throw new KramdownError("templates are not supported by this port");
     }
@@ -179,9 +184,10 @@ public final class HtmlConverter {
   private final String highlighterClass;
   private final String entityOutput;
 
-  HtmlConverter(Element root, Map<String, Object> options) {
+  HtmlConverter(Element root, Map<String, Object> options, MarkdownSafety safety) {
     this.options = options;
     this.root = root;
+    this.safety = safety;
     this.footnoteStart = ((Number) options.get("footnote_nr")).intValue();
     this.footnoteCounter = footnoteStart;
     Object sh = options.get("syntax_highlighter");
@@ -318,8 +324,9 @@ public final class HtmlConverter {
       figureAttr.put("id", imageAttr.remove("id"));
     }
     Object alt = imageAttr.get("alt");
+    String altText = alt == null ? "" : (safety.mode().strips() ? escapeHtml(alt.toString(), "text") : alt.toString());
     String body = RubyStr.spaces(ind + indent) + "<img" + htmlAttributes(imageAttr) + " />\n"
-        + RubyStr.spaces(ind + indent) + "<figcaption>" + (alt == null ? "" : alt) + "</figcaption>\n";
+        + RubyStr.spaces(ind + indent) + "<figcaption>" + altText + "</figcaption>\n";
     return formatAsIndentedBlockHtml("figure", figureAttr, body, ind);
   }
 
@@ -556,8 +563,10 @@ public final class HtmlConverter {
       footnotesByName.put(name, f);
     }
     String formattedLinkText = ((String) options.get("footnote_link_text")).replace("%s", String.valueOf(number));
-    return "<sup id=\"fnref:" + name + repeat + "\"><a href=\"#fn:" + name
-        + "\" class=\"footnote\" rel=\"footnote\" role=\"doc-noteref\">" + formattedLinkText + "</a></sup>";
+    String safeName = safety.mode().strips() ? escapeHtml(name, "attribute") : name;
+    String safeLinkText = safety.mode().strips() ? escapeHtml(formattedLinkText, "text") : formattedLinkText;
+    return "<sup id=\"fnref:" + safeName + repeat + "\"><a href=\"#fn:" + safeName
+        + "\" class=\"footnote\" rel=\"footnote\" role=\"doc-noteref\">" + safeLinkText + "</a></sup>";
   }
 
   @SuppressWarnings("unchecked")
@@ -595,10 +604,11 @@ public final class HtmlConverter {
     Map<String, Object> attr = new LinkedHashMap<>(el.attr());
     Object c = attr.get("class");
     attr.put("class", RubyStr.lstrip((c == null ? "" : c) + " kdmath"));
+    String mathVal = safety.mode().strips() ? escapeHtml((String) el.value, "all") : (String) el.value;
     if ("block".equals(el.opt("category"))) {
-      return formatAsBlockHtml("div", attr, "$$\n" + el.value + "\n$$", ind);
+      return formatAsBlockHtml("div", attr, "$$\n" + mathVal + "\n$$", ind);
     } else {
-      return formatAsSpanHtml("span", attr, "$" + el.value + "$");
+      return formatAsSpanHtml("span", attr, "$" + mathVal + "$");
     }
   }
 
@@ -612,7 +622,7 @@ public final class HtmlConverter {
     } else if (block) {
       return formatAsBlockHtml("div", el.attr(), result, ind);
     } else {
-      return formatAsSpanHtml("span", el.attr(), "$" + el.value + "$");
+      return formatAsSpanHtml("span", el.attr(), "$" + (safety.mode().strips() ? value : el.value) + "$");
     }
   }
 
@@ -624,7 +634,8 @@ public final class HtmlConverter {
     if (!title.isEmpty()) {
       attr.put("title", title);
     }
-    return formatAsSpanHtml("abbr", attr, (String) el.value);
+    String abbrText = safety.mode().strips() ? escapeHtml((String) el.value, "text") : (String) el.value;
+    return formatAsSpanHtml("abbr", attr, abbrText);
   }
 
   @SuppressWarnings("unchecked")
@@ -784,10 +795,11 @@ public final class HtmlConverter {
       }
       if (!((String) options.get("footnote_backlink")).isEmpty()) {
         String nbsp = entityToStr(Entities.entity("nbsp"));
-        String value = String.format(FOOTNOTE_BACKLINK_FMT, insertSpace ? nbsp : "", name, backlinkText);
+        String safeName = safety.mode().strips() ? escapeHtml(name, "attribute") : name;
+        String value = String.format(FOOTNOTE_BACKLINK_FMT, insertSpace ? nbsp : "", safeName, backlinkText);
         para.children.add(new Element("raw", value));
         for (int index = 1; index <= repeat; index++) {
-          value = String.format(FOOTNOTE_BACKLINK_FMT, nbsp, name + ":" + index,
+          value = String.format(FOOTNOTE_BACKLINK_FMT, nbsp, safeName + ":" + index,
               backlinkText + "<sup>" + (index + 1) + "</sup>");
           para.children.add(new Element("raw", value));
         }
