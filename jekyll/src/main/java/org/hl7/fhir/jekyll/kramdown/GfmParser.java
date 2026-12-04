@@ -53,7 +53,13 @@ public class GfmParser extends KramdownParser {
   }
 
   public static Object[] parse(String source, Map<String, Object> options) {
+    return parse(source, options, MarkdownSafety.OFF, null);
+  }
+
+  static Object[] parse(String source, Map<String, Object> options, MarkdownSafety safety, List<String> safetyFindings) {
     GfmParser p = new GfmParser(source, options);
+    p.safety = safety == null ? MarkdownSafety.OFF : safety;
+    p.safetyFindings = safetyFindings;
     p.parse();
     return new Object[] {p.root, p.warnings};
   }

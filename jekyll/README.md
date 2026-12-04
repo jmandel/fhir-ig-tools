@@ -158,7 +158,7 @@ From source: `./build.sh -B -pl jekyll -am package` (Maven) builds `jekyll/targe
 Maven, or the reference Docker image if there is no working JDK or `mvn`; `./build.sh --fast` is a plain-`javac`
 build that needs only a JDK. See [Building and testing](../README.md#building-and-testing) and [`docs/MONOREPO.md`](../docs/MONOREPO.md).
 
-Knobs (all optional): `SHIM_RENDER_THREADS`, `SHIM_IO_THREADS`, `SHIM_TIMING=1`.
+Knobs (all optional): `SHIM_RENDER_THREADS`, `SHIM_IO_THREADS`, `SHIM_TIMING=1`, `SHIM_MARKDOWN_SAFETY` (`off|warn|strip|strip-warn|error`, default `strip-warn`), `SHIM_MARKDOWN_ALLOW_ELEMENTS`, `SHIM_MARKDOWN_BLOCK_ELEMENTS`.
 
 ## Integration roadmap
 

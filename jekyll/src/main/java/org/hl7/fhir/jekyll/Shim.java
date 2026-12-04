@@ -4,6 +4,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Consumer;
+import org.hl7.fhir.jekyll.kramdown.MarkdownSafety;
 import org.hl7.fhir.jekyll.site.Builder;
 
 /**
@@ -35,6 +36,7 @@ public final class Shim {
     private IncludeProvider includeProvider;
     private int renderThreads; // 0 = SHIM_RENDER_THREADS or the CPU count
     private boolean rescanStatics;
+    private MarkdownSafety markdownSafety = MarkdownSafety.STRIP_WARN;
 
     /** Receives each console line (no trailing newline), in Jekyll's order. */
     public Options log(Consumer<String> log) {
@@ -66,6 +68,22 @@ public final class Shim {
       return this;
     }
 
+    /**
+     * Active-content safety policy applied to all Kramdown output (both Markdown/Kramdown DSL and
+     * raw HTML in Markdown, via {@code markdownify} and {@code .md} pages). Defaults to
+     * {@link MarkdownSafety#STRIP_WARN}; pass {@link MarkdownSafety#OFF} for exact Ruby parity.
+     */
+    public Options markdownSafety(MarkdownSafety safety) {
+      this.markdownSafety = Objects.requireNonNull(safety, "markdownSafety");
+      return this;
+    }
+
+    /** Convenience overload for {@link #markdownSafety(MarkdownSafety)} using a preset mode. */
+    public Options markdownSafety(MarkdownSafety.Mode mode) {
+      this.markdownSafety = MarkdownSafety.of(mode);
+      return this;
+    }
+
     public Consumer<String> log() {
       return log;
     }
@@ -81,6 +99,10 @@ public final class Shim {
     public boolean rescanStaticsAfterRender() {
       return rescanStatics;
     }
+
+    public MarkdownSafety markdownSafety() {
+      return markdownSafety;
+    }
   }
 
   /** What a successful build did. Times are nanoseconds. */
@@ -89,6 +111,8 @@ public final class Shim {
     public final int staticFiles;
     /** "Liquid Warning" texts, in page order (also logged). */
     public final List<String> warnings;
+    /** "Kramdown Security Warning" texts, in page order (also logged). */
+    public final List<String> securityWarnings;
     /** Distinct include names resolved (by `include`; disk or provider). */
     public final int includesUsed;
     /** Of those, how many the {@link IncludeProvider} supplied. */
@@ -99,9 +123,17 @@ public final class Shim {
 
     public Result(int pages, int staticFiles, List<String> warnings, int includesUsed, int includesFromProvider,
         List<String> lateStaticFiles, long readNanos, long prepareNanos, long renderNanos, long writeNanos, long totalNanos) {
+      this(pages, staticFiles, warnings, List.of(), includesUsed, includesFromProvider, lateStaticFiles,
+          readNanos, prepareNanos, renderNanos, writeNanos, totalNanos);
+    }
+
+    public Result(int pages, int staticFiles, List<String> warnings, List<String> securityWarnings,
+        int includesUsed, int includesFromProvider, List<String> lateStaticFiles,
+        long readNanos, long prepareNanos, long renderNanos, long writeNanos, long totalNanos) {
       this.pages = pages;
       this.staticFiles = staticFiles;
       this.warnings = List.copyOf(warnings);
+      this.securityWarnings = List.copyOf(securityWarnings);
       this.includesUsed = includesUsed;
       this.includesFromProvider = includesFromProvider;
       this.lateStaticFiles = List.copyOf(lateStaticFiles);
@@ -115,9 +147,9 @@ public final class Shim {
     @Override
     public String toString() {
       return String.format(java.util.Locale.ROOT,
-          "pages=%d static=%d includes=%d (provider %d) late_static=%d warnings=%d read=%.2fs prepare=%.2fs render=%.2fs write=%.2fs total=%.2fs",
+          "pages=%d static=%d includes=%d (provider %d) late_static=%d warnings=%d security_warnings=%d read=%.2fs prepare=%.2fs render=%.2fs write=%.2fs total=%.2fs",
           pages, staticFiles, includesUsed, includesFromProvider, lateStaticFiles.size(), warnings.size(),
-          readNanos / 1e9, prepareNanos / 1e9, renderNanos / 1e9, writeNanos / 1e9, totalNanos / 1e9);
+          securityWarnings.size(), readNanos / 1e9, prepareNanos / 1e9, renderNanos / 1e9, writeNanos / 1e9, totalNanos / 1e9);
     }
   }
 }

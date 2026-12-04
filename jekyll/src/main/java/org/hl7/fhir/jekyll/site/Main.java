@@ -2,6 +2,7 @@ package org.hl7.fhir.jekyll.site;
 
 import java.nio.file.Path;
 import java.util.Locale;
+import org.hl7.fhir.jekyll.kramdown.MarkdownSafety;
 
 /**
  * Drop-in for `jekyll build --destination X`, as the IG Publisher invokes it (`-jekyll <cmd>`, run
@@ -65,7 +66,10 @@ public final class Main {
 
   private static void renderOne(Site site, PageRenderer renderer, Site.Page p) {
     java.util.List<String> w = new java.util.ArrayList<>();
+    java.util.List<String> sw = new java.util.ArrayList<>();
     JekyllRenderer.CURRENT_PAGE_WARNINGS.set(w);
+    JekyllRenderer.CURRENT_PAGE_SECURITY_WARNINGS.set(sw);
+    JekyllRenderer.CURRENT_PAGE_PATH.set(p.relativePath);
     try {
       p.output = renderer.render(site, p);
       site.writePage(p); // stream: write now, release the output string
@@ -73,8 +77,40 @@ public final class Main {
       throw new java.io.UncheckedIOException(e);
     } finally {
       JekyllRenderer.CURRENT_PAGE_WARNINGS.remove();
+      JekyllRenderer.CURRENT_PAGE_SECURITY_WARNINGS.remove();
+      JekyllRenderer.CURRENT_PAGE_PATH.remove();
       p.warnings = w;
+      p.securityWarnings = sw;
     }
+  }
+
+  /**
+   * Resolves the effective {@link MarkdownSafety} from CLI flags (taking precedence) and
+   * {@code SHIM_MARKDOWN_SAFETY} / {@code SHIM_MARKDOWN_ALLOW_ELEMENTS} /
+   * {@code SHIM_MARKDOWN_BLOCK_ELEMENTS} env vars (default: {@link MarkdownSafety#STRIP_WARN}).
+   */
+  public static MarkdownSafety resolveMarkdownSafety(String modeArg, String allowElementsArg, String blockElementsArg) {
+    String modeStr = modeArg != null ? modeArg : System.getenv("SHIM_MARKDOWN_SAFETY");
+    MarkdownSafety.Mode mode = (modeStr == null || modeStr.isBlank())
+        ? MarkdownSafety.Mode.STRIP_WARN
+        : MarkdownSafety.Mode.parse(modeStr);
+    String allowStr = allowElementsArg != null ? allowElementsArg : System.getenv("SHIM_MARKDOWN_ALLOW_ELEMENTS");
+    String blockStr = blockElementsArg != null ? blockElementsArg : System.getenv("SHIM_MARKDOWN_BLOCK_ELEMENTS");
+    if ((allowStr == null || allowStr.isBlank()) && (blockStr == null || blockStr.isBlank())) {
+      return MarkdownSafety.of(mode);
+    }
+    MarkdownSafety.Builder b = MarkdownSafety.builder(mode);
+    if (allowStr != null && !allowStr.isBlank()) {
+      for (String el : allowStr.split(",")) {
+        b.allowElements(el);
+      }
+    }
+    if (blockStr != null && !blockStr.isBlank()) {
+      for (String el : blockStr.split(",")) {
+        b.blockElements(el);
+      }
+    }
+    return b.build();
   }
 
   /**
@@ -84,14 +120,33 @@ public final class Main {
   public static void main(String[] args) throws Exception {
     Path source = Path.of(".");
     Path dest = null;
+    String safetyMode = null;
+    String allowElements = null;
+    String blockElements = null;
     int i = 0;
     if (args.length > 0 && args[0].equals("build")) {
       i = 1;
     }
     for (; i < args.length; i++) {
-      switch (args[i]) {
+      String a = args[i];
+      if (a.startsWith("--markdown-safety=")) {
+        safetyMode = a.substring("--markdown-safety=".length());
+        continue;
+      }
+      if (a.startsWith("--markdown-allow-elements=")) {
+        allowElements = a.substring("--markdown-allow-elements=".length());
+        continue;
+      }
+      if (a.startsWith("--markdown-block-elements=")) {
+        blockElements = a.substring("--markdown-block-elements=".length());
+        continue;
+      }
+      switch (a) {
         case "--destination": case "-d": dest = Path.of(args[++i]); break;
         case "--source": case "-s": source = Path.of(args[++i]); break;
+        case "--markdown-safety": safetyMode = args[++i]; break;
+        case "--markdown-allow-elements": allowElements = args[++i]; break;
+        case "--markdown-block-elements": blockElements = args[++i]; break;
         case "--renderer": // only the Jekyll renderer exists
           if (!args[++i].equals(JekyllRenderer.class.getName())) {
             System.err.println("unsupported renderer: " + args[i]);
@@ -100,15 +155,25 @@ public final class Main {
           break;
         case "--quiet": case "-q": case "--trace": case "-t": break;
         default:
-          System.err.println("unknown argument: " + args[i]);
+          System.err.println("unknown argument: " + a);
           System.exit(2);
       }
     }
     if (dest == null) {
       dest = source.resolve("_site");
     }
+    MarkdownSafety safety;
     try {
-      Builder.build(source, dest, new org.hl7.fhir.jekyll.Shim.Options().log(System.out::println));
+      safety = resolveMarkdownSafety(safetyMode, allowElements, blockElements);
+    } catch (IllegalArgumentException e) {
+      System.err.println(e.getMessage());
+      System.exit(2);
+      return;
+    }
+    try {
+      Builder.build(source, dest, new org.hl7.fhir.jekyll.Shim.Options()
+          .log(System.out::println)
+          .markdownSafety(safety));
     } catch (org.hl7.fhir.jekyll.ShimException e) {
       if (e.isRenderFailure()) {
         System.exit(1); // Builder printed Jekyll's error lines

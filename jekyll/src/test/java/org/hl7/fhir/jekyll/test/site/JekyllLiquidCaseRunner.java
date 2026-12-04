@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.hl7.fhir.jekyll.kramdown.MarkdownSafety;
 import org.hl7.fhir.jekyll.site.JekyllRenderer;
 import org.hl7.fhir.jekyll.site.PageRenderer;
 import org.hl7.fhir.jekyll.site.Site;
@@ -37,6 +38,7 @@ final class JekyllLiquidCaseRunner {
     Map<String, Object> data = (Map<String, Object>) c.getOrDefault("data", new LinkedHashMap<>());
     Site site = new Site(src, src.resolve("_site"), new LinkedHashMap<>(cfg), data);
     JekyllRenderer r = new JekyllRenderer();
+    r.markdownSafety = MarkdownSafety.OFF; // differential parity suite vs real Ruby Jekyll
     r.prepare(site);
     Map<String, Object> page = (Map<String, Object>) c.getOrDefault("page", Map.of("path", "index.html"));
     Map<String, Object> assigns = (Map<String, Object>) c.getOrDefault("assigns", Map.of());

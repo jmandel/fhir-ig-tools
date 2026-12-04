@@ -41,7 +41,7 @@ final class JekyllFilters {
   private static final Random RANDOM = new Random();
 
   static void register(Environment env, JekyllRenderer r) {
-    env.registerFilter("markdownify", (ctx, in, a) -> Kramdown.toHtml(Values.toS(in), r.kramdownConfig));
+    env.registerFilter("markdownify", (ctx, in, a) -> r.convertMarkdown(Values.toS(in), currentPagePath(ctx)));
     env.registerFilter("smartify", (ctx, in, a) -> {
       throw new JekyllTags.JekyllError("smartify is not supported by the shim (no IG in the corpus uses it)");
     });
@@ -83,6 +83,17 @@ final class JekyllFilters {
         : localTime(in).format(DateTimeFormatter.ofPattern("EEE, dd MMM yyyy HH:mm:ss xx", Locale.ROOT)));
     env.registerFilter("group_by", (ctx, in, a) -> groupBy(in, arg(a, 0)));
     env.registerFilter("group_by_exp", (ctx, in, a) -> groupByExp(ctx, in, Values.toS(arg(a, 0)), Values.toS(arg(a, 1))));
+  }
+
+  private static String currentPagePath(Context ctx) {
+    Object page = ctx.registers().get(JekyllRenderer.REG_PAGE);
+    if (page instanceof Map) {
+      Object p = ((Map<?, ?>) page).get("path");
+      if (p != null) {
+        return String.valueOf(p);
+      }
+    }
+    return JekyllRenderer.CURRENT_PAGE_PATH.get();
   }
 
   /** Ruby Object#to_s (Array/Hash -> inspect), as opposed to Liquid's output conversion (Values.toS). */

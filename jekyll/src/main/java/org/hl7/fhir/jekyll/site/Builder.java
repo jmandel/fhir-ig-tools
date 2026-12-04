@@ -59,9 +59,11 @@ public final class Builder {
     log.accept("      Generating... ");
     JekyllRenderer renderer = new JekyllRenderer();
     renderer.includeProvider = options.includeProvider();
+    renderer.markdownSafety = options.markdownSafety();
     boolean timing = System.getenv("SHIM_TIMING") != null;
     long a, b, c, d, e;
     List<String> warnings = new ArrayList<>();
+    List<String> securityWarnings = new ArrayList<>();
     List<String> late = List.of();
     boolean committed = false;
     try {
@@ -91,6 +93,10 @@ public final class Builder {
         for (String w : p.warnings) {
           warnings.add(w);
           log.accept("    Liquid Warning: " + w);
+        }
+        for (String sw : p.securityWarnings) {
+          securityWarnings.add(sw);
+          log.accept("  Kramdown Security Warning: " + sw);
         }
       }
       if (staticsFailure.get() != null) {
@@ -122,7 +128,7 @@ public final class Builder {
     long end = System.nanoTime();
     log.accept(String.format(Locale.ROOT, "                    done in %.3f seconds.", (end - t0) / 1e9));
     log.accept(" Auto-regeneration: disabled. Use --watch to enable.");
-    return new Shim.Result(site.pages.size(), site.staticFiles.size(), warnings, renderer.inclusionsByName.size(),
-        renderer.includesFromProvider.get(), late, b - a, c - b, d - c, e - d, end - t0);
+    return new Shim.Result(site.pages.size(), site.staticFiles.size(), warnings, securityWarnings,
+        renderer.inclusionsByName.size(), renderer.includesFromProvider.get(), late, b - a, c - b, d - c, e - d, end - t0);
   }
 }

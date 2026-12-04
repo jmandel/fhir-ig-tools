@@ -11,6 +11,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import org.hl7.fhir.jekyll.kramdown.Kramdown;
+import org.hl7.fhir.jekyll.kramdown.KramdownError;
+import org.hl7.fhir.jekyll.kramdown.MarkdownSafety;
 import org.hl7.fhir.jekyll.liquid.Context;
 import org.hl7.fhir.jekyll.liquid.Environment;
 import org.hl7.fhir.jekyll.liquid.ErrorMode;
@@ -33,11 +35,18 @@ public final class JekyllRenderer implements PageRenderer {
   final Map<String, JekyllTags.IncludeSlot> inclusionsByName = new ConcurrentHashMap<>();
   /** Optional in-memory `_includes` (consulted before the disk); null = disk only, as Jekyll. */
   org.hl7.fhir.jekyll.IncludeProvider includeProvider;
+  /** Active-content safety policy applied to Kramdown output (default: STRIP_WARN). */
+  public MarkdownSafety markdownSafety = MarkdownSafety.STRIP_WARN;
   final java.util.concurrent.atomic.AtomicInteger includesFromProvider = new java.util.concurrent.atomic.AtomicInteger();
   private final List<String> warnings = Collections.synchronizedList(new ArrayList<>());
+  private final List<String> securityWarnings = Collections.synchronizedList(new ArrayList<>());
 
   /** Warnings for the page being rendered on this thread (Main prints them in page order). */
   static final ThreadLocal<List<String>> CURRENT_PAGE_WARNINGS = new ThreadLocal<>();
+  /** Kramdown security warnings for the page being rendered on this thread. */
+  static final ThreadLocal<List<String>> CURRENT_PAGE_SECURITY_WARNINGS = new ThreadLocal<>();
+  /** Relative path of the page currently being rendered on this thread. */
+  static final ThreadLocal<String> CURRENT_PAGE_PATH = new ThreadLocal<>();
 
   static final String REG_SITE = "site";
   static final String REG_PAGE = "page";
@@ -181,9 +190,32 @@ public final class JekyllRenderer implements PageRenderer {
       output = renderTemplate(output, pageDrop(page), page.relativePath, Map.of());
     }
     if (page.isMarkdown()) {
-      output = Kramdown.toHtml(output, kramdownConfig);
+      try {
+        output = convertMarkdown(output, page.relativePath);
+      } catch (KramdownError e) {
+        throw new RenderException(e.getMessage() + " in " + page.relativePath, e);
+      }
     }
     return output;
+  }
+
+  /** Converts Markdown via Kramdown under {@link #markdownSafety}, recording any security findings. */
+  String convertMarkdown(String text, String pagePath) {
+    MarkdownSafety safety = markdownSafety == null ? MarkdownSafety.OFF : markdownSafety;
+    List<String> findings = safety.mode().warns() ? new ArrayList<>() : null;
+    String html = Kramdown.convert(text, kramdownConfig, safety, null, findings);
+    if (findings != null && !findings.isEmpty()) {
+      String path = pagePath != null ? pagePath : CURRENT_PAGE_PATH.get();
+      List<String> pageSec = CURRENT_PAGE_SECURITY_WARNINGS.get();
+      for (String f : findings) {
+        String msg = path != null ? f + " in " + path : f;
+        securityWarnings.add(msg);
+        if (pageSec != null) {
+          pageSec.add(msg);
+        }
+      }
+    }
+    return html;
   }
 
   /**
@@ -223,7 +255,7 @@ public final class JekyllRenderer implements PageRenderer {
         ctx.strictVariables(strictVariables);
         ctx.strictFilters(strictFilters);
         output = t.renderStrict(ctx);
-      } catch (LiquidException | JekyllTags.JekyllError e) {
+      } catch (LiquidException | JekyllTags.JekyllError | KramdownError e) {
         throw new RenderException(e.getMessage() + " in " + path, e);
       }
       return output;
@@ -239,8 +271,21 @@ public final class JekyllRenderer implements PageRenderer {
     }
   }
 
+  /** Kramdown security warnings recorded since the last call. */
+  public List<String> drainSecurityWarnings() {
+    synchronized (securityWarnings) {
+      List<String> out = new ArrayList<>(securityWarnings);
+      securityWarnings.clear();
+      return out;
+    }
+  }
+
   @Override
   public List<String> warnings() {
     return warnings;
+  }
+
+  public List<String> securityWarnings() {
+    return securityWarnings;
   }
 }
